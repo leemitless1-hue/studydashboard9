@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>공부 체크리스트 대시보드</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Study Tracker</p>
+        <h1>체크할수록 쌓이는<br>회독 가시화 보드</h1>
+        <p class="hero-text">
+          과목별 진행률을 한눈에 보고, 눌러서 체크하고, 다시 눌러 해제할 수 있어요.
+          모든 상태는 이 브라우저에 자동 저장됩니다.
+        </p>
+      </div>
+      <section class="summary-card" aria-label="전체 요약">
+        <div id="summary-stats" class="summary-stats"></div>
+      </section>
+    </header>
+
+    <section class="memo-board" aria-label="목표 메모">
+      <div class="memo-board-header">
+        <p class="eyebrow">Goal Notes</p>
+        <h2 class="memo-board-title">목표 메모칸</h2>
+      </div>
+      <div id="memo-container" class="memo-container"></div>
+    </section>
+
+    <main id="subjects-container" class="subjects-container"></main>
+  </div>
+
+  <template id="subject-template">
+    <section class="subject-card">
+      <div class="subject-header">
+        <div>
+          <p class="subject-type"></p>
+          <h2 class="subject-title"></h2>
+        </div>
+        <div class="subject-progress">
+          <strong class="subject-percent"></strong>
+          <span class="subject-count"></span>
+        </div>
+      </div>
+      <div class="progress-bar" aria-hidden="true">
+        <span class="progress-fill"></span>
+      </div>
+      <div class="subject-body"></div>
+    </section>
+  </template>
+
+  <template id="round-grid-template">
+    <div class="round-grid-wrap">
+      <div class="round-grid-header">
+        <h3 class="round-grid-title"></h3>
+        <p class="round-grid-caption"></p>
+      </div>
+      <div class="round-grid"></div>
+    </div>
+  </template>
+
+  <template id="list-template">
+    <div class="topic-list-wrap">
+      <div class="round-grid-header">
+        <h3 class="round-grid-title"></h3>
+        <p class="round-grid-caption"></p>
+      </div>
+      <div class="topic-list"></div>
+    </div>
+  </template>
+
+  <template id="memo-template">
+    <section class="memo-card">
+      <div class="memo-card-header">
+        <h3 class="memo-card-title"></h3>
+      </div>
+      <div class="memo-rows"></div>
+    </section>
+  </template>
+
+  <script src="script.js"></script>
+</body>
+</html>
