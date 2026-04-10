@@ -1,3 +1,8 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm'
+
+const SUPABASE_URL = "https://xfcbyrjsrjnvdszzwdkd.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_wR2ZY6bsP-ispmi39Oy7Rg_krnnMFmI";
+
 const STORAGE_KEY = "studyChecklistState_v1";
 const MEMO_STORAGE_KEY = "studyMemoState_v1";
 
@@ -111,8 +116,26 @@ const elements = {
   summaryStats: document.getElementById("summary-stats")
 };
 
-render();
-renderMemos();
+const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+const supabase = hasSupabaseConfig
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+let saveQueue = Promise.resolve();
+let memoSaveQueue = Promise.resolve();
+let saveTimer = null;
+let memoSaveTimer = null;
+
+init();
+
+async function init() {
+  render();
+  renderMemos();
+
+  if (hasSupabaseConfig) {
+    await hydrateFromSupabase();
+  }
+}
 
 function createYearLabels() {
   return [
@@ -144,10 +167,12 @@ function loadMemoState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  scheduleSupabaseStateSync();
 }
 
 function saveMemoState() {
   localStorage.setItem(MEMO_STORAGE_KEY, JSON.stringify(memoState));
+  scheduleSupabaseMemoSync();
 }
 
 function render() {
@@ -448,4 +473,171 @@ function updateMemo(groupId, week, value) {
 
   memoState[groupId][week] = value;
   saveMemoState();
+}
+
+function flattenStateToRows() {
+  const rows = [];
+
+  Object.entries(state).forEach(([subjectId, items]) => {
+    Object.keys(items).forEach((itemKey) => {
+      rows.push({
+        id: `${subjectId}__${itemKey}`,
+        done: true,
+        updated_at: new Date().toISOString()
+      });
+    });
+  });
+
+  return rows;
+}
+
+function rebuildStateFromRows(rows) {
+  const nextState = {};
+
+  rows.forEach((row) => {
+    if (!row.done) return;
+
+    const separatorIndex = row.id.indexOf("__");
+    if (separatorIndex === -1) return;
+
+    const subjectId = row.id.slice(0, separatorIndex);
+    const itemKey = row.id.slice(separatorIndex + 2);
+
+    if (!nextState[subjectId]) {
+      nextState[subjectId] = {};
+    }
+
+    nextState[subjectId][itemKey] = true;
+  });
+
+  Object.keys(state).forEach((key) => delete state[key]);
+  Object.assign(state, nextState);
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function flattenMemosToRows() {
+  const rows = [];
+
+  Object.entries(memoState).forEach(([groupId, weeks]) => {
+    Object.entries(weeks).forEach(([week, content]) => {
+      rows.push({
+        group_id: groupId,
+        week,
+        content: content ?? "",
+        updated_at: new Date().toISOString()
+      });
+    });
+  });
+
+  return rows;
+}
+
+function rebuildMemoStateFromRows(rows) {
+  const nextMemoState = {};
+
+  rows.forEach((row) => {
+    if (!nextMemoState[row.group_id]) {
+      nextMemoState[row.group_id] = {};
+    }
+    nextMemoState[row.group_id][row.week] = row.content ?? "";
+  });
+
+  Object.keys(memoState).forEach((key) => delete memoState[key]);
+  Object.assign(memoState, nextMemoState);
+
+  localStorage.setItem(MEMO_STORAGE_KEY, JSON.stringify(memoState));
+}
+
+async function hydrateFromSupabase() {
+  try {
+    const [{ data: taskRows, error: taskError }, { data: memoRows, error: memoError }] = await Promise.all([
+      supabase.from("tasks").select("id, done, updated_at"),
+      supabase.from("memos").select("group_id, week, content, updated_at")
+    ]);
+
+    if (taskError) {
+      console.error("Supabase tasks 불러오기 실패:", taskError);
+    } else if (taskRows) {
+      rebuildStateFromRows(taskRows);
+      render();
+    }
+
+    if (memoError) {
+      console.error("Supabase memos 불러오기 실패:", memoError);
+    } else if (memoRows) {
+      rebuildMemoStateFromRows(memoRows);
+      renderMemos();
+    }
+  } catch (error) {
+    console.error("Supabase 동기화 중 오류:", error);
+  }
+}
+
+function scheduleSupabaseStateSync() {
+  if (!hasSupabaseConfig) return;
+
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveQueue = saveQueue.then(syncStateToSupabase).catch((error) => {
+      console.error("tasks 동기화 실패:", error);
+    });
+  }, 250);
+}
+
+function scheduleSupabaseMemoSync() {
+  if (!hasSupabaseConfig) return;
+
+  clearTimeout(memoSaveTimer);
+  memoSaveTimer = setTimeout(() => {
+    memoSaveQueue = memoSaveQueue.then(syncMemosToSupabase).catch((error) => {
+      console.error("memos 동기화 실패:", error);
+    });
+  }, 400);
+}
+
+async function syncStateToSupabase() {
+  const rows = flattenStateToRows();
+
+  const { error: deleteError } = await supabase
+    .from("tasks")
+    .delete()
+    .neq("id", "__never_match__");
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  if (rows.length === 0) return;
+
+  const { error: upsertError } = await supabase
+    .from("tasks")
+    .upsert(rows, { onConflict: "id" });
+
+  if (upsertError) {
+    throw upsertError;
+  }
+}
+
+async function syncMemosToSupabase() {
+  const rows = flattenMemosToRows();
+
+  const { error: deleteError } = await supabase
+    .from("memos")
+    .delete()
+    .neq("group_id", "__never_match__");
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  if (rows.length === 0) return;
+
+  const { error: upsertError } = await supabase
+    .from("memos")
+    .upsert(rows, { onConflict: "group_id,week" });
+
+  if (upsertError) {
+    throw upsertError;
+  }
 }
